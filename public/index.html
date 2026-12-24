@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>就差一点</title>
+<meta name="description" content="按住，松手。倒到最满，但别溢出来。">
+<meta name="theme-color" content="#f49fb0">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/jl-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/js/kit.js">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body data-phase="play">
+<canvas id="c" aria-label="按住屏幕开始，松手停止"></canvas>
+<div id="ui">
+  <div id="bar"><div id="fuse"></div></div>
+  <div id="verb" aria-live="polite"></div>
+  <div id="result" hidden aria-live="polite">
+    <div id="good">
+      <div id="tag" hidden></div>
+      <div id="num"></div>
+      <div id="beat"></div>
+      <div id="quip"></div>
+    </div>
+    <div id="news" hidden>
+      <b>突发新闻</b>
+      <h1 id="head"></h1>
+      <p id="cats"></p>
+    </div>
+    <div id="acts">
+      <button id="again" type="button">再来一次</button>
+      <button id="next" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>上滑，下一个</button>
+    </div>
+  </div>
+</div>
+<button id="mute" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sp" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 010 6M18 6.5a7.8 7.8 0 010 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+<noscript>需要打开 JavaScript 才能玩。</noscript>
+</body>
+</html>
