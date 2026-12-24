@@ -1,18 +1,8 @@
-import { setG, setJoy, g, clamp, eIO, eOut, rng, burst, shots } from './kit.js';
+import { setG, g, W, H, clamp, eIO, eOut, rng, load, ready, keep, shot, confetti } from './kit.js';
+import { ART } from './scenes.js';
 import { SCENES, IDS, pct } from './meta.js';
 import * as snd from './audio.js';
-import milktea from './scenes/milktea.js';
-import charge from './scenes/charge.js';
-import toast from './scenes/toast.js';
-import boss from './scenes/boss.js';
-import balloon from './scenes/balloon.js';
-import park from './scenes/park.js';
-import hair from './scenes/hair.js';
-import cat from './scenes/cat.js';
-import sleep from './scenes/sleep.js';
-import lift from './scenes/lift.js';
 
-const DRAW = { milktea, charge, toast, boss, balloon, park, hair, cat, sleep, lift };
 const LIMIT = 5;      // 一局 5 秒
 const NEWS_AT = 2.9;  // 灾难演到第几秒出头条
 const $ = (id) => document.getElementById(id);
@@ -25,13 +15,12 @@ let save = { best: {}, cats: 0 };
 try { save = { ...save, ...JSON.parse(localStorage.getItem('jl-save') || '{}') }; } catch {}
 const persist = () => { try { localStorage.setItem('jl-save', JSON.stringify(save)); } catch {} };
 
-/* ---------- 画布 ---------- */
-const V = { hw: 180, hh: 360 }; let k = 1, dpr = 1;
+/* ---------- 画布：手机铺满，宽屏保持竖屏比例居中 ---------- */
+let k = 1, vw = 1, vh = 1;
 function resize() {
-  const w = innerWidth, h = innerHeight; dpr = Math.min(devicePixelRatio || 1, 2);
-  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-  k = Math.min(w / 360, h / 720); V.hw = w / 2 / k; V.hh = h / 2 / k;
-  for (const r of [cur, nxt]) if (r) r.layer = null;
+  const box = $('stage').getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3); vw = box.width; vh = box.height;
+  k = Math.max(vw / W, vh / H); const d = Math.min(dpr, 1.35 / k); // 不超过素材本身的清晰度，省电
+  cv.width = Math.round(vw * d); cv.height = Math.round(vh * d); k *= d;
 }
 
 /* ---------- 一局 ---------- */
@@ -39,23 +28,21 @@ function resize() {
 function makeRound(id, seed = Math.floor(Math.random() * 2 ** 31)) {
   const r = rng(seed), T = 2.2 + r() * 1.1, a = r() * 0.55, n = 1 + Math.floor(r() * 3), f = r() * 6.28;
   const p = (sec) => { const u = sec / T; return u >= 1 ? 1 : clamp(u + (a * (Math.sin(2 * Math.PI * n * u + f) - Math.sin(f))) / (2 * Math.PI * n), 0, 0.99999); };
-  return { id, seed, T, curve: p, art: DRAW[id], R: [r(), r(), r(), r()], phase: 'play', t: 0, clock: 0, p: 0, h: 0, holding: false, ft: 0, score: null };
+  return { id, seed, T, curve: p, art: ART[id], mem: {}, R: [r(), r(), r(), r()], phase: 'play', t: 0, clock: 0, p: 0, h: 0, holding: false, ft: 0, score: null };
 }
-function drawBg(r) { // 静态背景只画一次
-  if (!r.layer) {
-    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height; const x = c.getContext('2d', { alpha: false });
-    setG(x); x.setTransform(k * dpr, 0, 0, k * dpr, c.width / 2, c.height / 2); r.art.bg(V, r.R); setG(ctx); r.layer = c;
-  }
-  g.drawImage(r.layer, -V.hw, -V.hh, V.hw * 2, V.hh * 2);
-}
+const shotsReady = (r) => ready(r.art.shots);
 function drawRound(r, dy) {
-  g.save(); g.setTransform(k * dpr, 0, 0, k * dpr, cv.width / 2, cv.height / 2 + dy * dpr);
-  g.beginPath(); g.rect(-V.hw, -V.hh, V.hw * 2, V.hh * 2); g.clip();
-  g.save(); setJoy(r.phase === 'win'); r.art.draw({ ...r, V, hold: r.holding, out: r.phase === 'win' ? eOut(clamp(r.ft / 0.45)) : 0, back: () => drawBg(r) }); g.restore();
-  if (r.phase === 'win' && r.score >= 950) for (const s of [-1, 1]) burst(s * V.hw * 0.9, 60, r.ft, { n: 34, v: 620, grav: 560, cs: ['#ff6a7a', '#ffd04a', '#4fdcae', '#6a8cff', '#ffffff'], size: 6, box: 1, life: 2.4, a0: s > 0 ? -2.7 : -1.3, a1: s > 0 ? -1.85 : -0.45, seed: s + 3 });
-  if (r.phase === 'fail' && !calm) { const [, q] = shots(r.ft); if (r.ft > 1 && q < 0.07) { g.fillStyle = `rgba(255,255,255,${0.8 * (1 - q / 0.07)})`; g.fillRect(-V.hw, -V.hh, V.hw * 2, V.hh * 2); } }
+  g.save(); g.setTransform(k, 0, 0, k, (cv.width - W * k) / 2, (cv.height - H * k) / 2 + (dy * cv.height) / vh);
+  g.beginPath(); g.rect((W - cv.width / k) / 2, (H - cv.height / k) / 2, cv.width / k, cv.height / k); g.clip();
+  if (r.phase === 'fail' && shotsReady(r)) {
+    const f = r.ft, n = f < 1 ? 0 : f < 2.1 ? 1 : 2, q = f - [0, 1, 2.1][n];
+    shot(r.art.shots[n], q, r.t, { fx: r.art.fx[n], calm, z: [[1.22, 1.06], [1.2, 1.05], [1.02, 1.1]][n], shake: [26, 22, 9][n] });
+    if (!calm && q < 0.09) { g.fillStyle = `rgba(255,248,235,${0.85 * (1 - q / 0.09)})`; g.fillRect(0, 0, W, H); }
+  } else r.art.draw({ ...r, h: r.h, out: r.phase === 'win' ? eOut(clamp(r.ft / 0.45)) : 0 });
+  if (r.phase === 'win' && r.score >= 900 && !calm) confetti(r.ft);
   g.restore();
 }
+const preload = () => { const l = [cur, nxt].flatMap((r) => [...r.art.need, ...r.art.shots]); keep(l); for (const n of [...cur.art.need, ...cur.art.shots, ...nxt.art.need]) load(n); if (ready(cur.art.need)) nxt.art.shots.forEach(load); };
 
 /* ---------- 流程 ---------- */
 let bag = [], cur, nxt, slide = null, first = true, streak = 0, drag = 0, last = performance.now();
@@ -64,13 +51,14 @@ function draw1() {
   return bag.shift();
 }
 function begin() {
-  document.body.dataset.phase = 'play'; $('ui').style.transform = ''; $('result').hidden = true;
+  $('glow').style.backgroundImage = `url(/art/${cur.art.need[0]}.webp?v=2)`; preload();
+  document.body.dataset.phase = 'play'; document.body.dataset.scene = cur.id; $('ui').style.transform = ''; $('result').hidden = true;
   const v = $('verb'); v.textContent = SCENES[cur.id].verb; v.classList.remove('gone', 'in'); void v.offsetWidth; v.classList.add('in');
 }
 function go(same) {
   if (slide) return; snd.hush(); snd.swipe();
   if (same) nxt = makeRound(cur.id, cur.seed);
-  first = false; slide = { t: 0, from: drag, dir: 1 }; drag = 0; $('result').hidden = true; document.body.dataset.phase = 'slide'; $('verb').classList.add('gone');
+  first = false; slide = { t: 0, from: drag }; drag = 0; $('result').hidden = true; document.body.dataset.phase = 'slide'; $('verb').classList.add('gone');
 }
 // 没有后端：用固定分布估算「超过多少人」。约 1/3 的人会翻车，其余越接近满分越稀少
 const beat = (s) => Math.min(99, Math.round(100 * (s < 600 ? 0.35 * (s / 600) ** 2 : 0.35 + 0.65 * Math.exp(-(1000 - s) / 92))));
@@ -100,16 +88,15 @@ const heldFor = (now) => (now - holdAt) / 1000;
 function step(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const r = cur; r.t += dt; r.h += ((r.holding ? 1 : 0) - r.h) * (1 - Math.exp(-dt * 16));
-  if (slide) { slide.t += dt; nxt.t += dt; if (slide.t >= 0.42) { cur = nxt; nxt = makeRound(draw1()); slide = null; begin(); } } else if (r.phase === 'play') {
+  if (slide) { if (!slide.go) { if (!ready(nxt.art.need)) { nxt.art.need.forEach(load); $('load').hidden = false; return; } slide.go = true; $('load').hidden = true; } slide.t += dt; nxt.t += dt; if (slide.t >= 0.42) { cur = nxt; nxt = makeRound(draw1()); slide = null; begin(); } } else if (r.phase === 'play') {
     if (r.holding || !first) r.clock += dt; // 第一局等你碰到屏幕才开始走表
     if (r.holding) { r.p = r.curve(heldFor(now)); snd.tune(r.p); if (r.p >= 1) end(r, true); }
     if (r.phase === 'play' && r.clock >= LIMIT) end(r, false);
-  } else { r.ft += dt; if (r.phase === 'fail' && !r.told && r.ft >= NEWS_AT) headline(); }
+  } else if (r.phase === 'fail' && !shotsReady(r) && (r.wait = (r.wait || 0) + dt) < 6) { r.art.shots.forEach(load); r.h = 1; } else { r.ft += dt; if (r.phase === 'fail' && !r.told && r.ft >= NEWS_AT) headline(); }
   $('fuse').style.transform = `scaleX(${slide ? 1 : clamp(1 - cur.clock / LIMIT)})`; $('fuse').classList.toggle('hot', cur.clock > 3.6);
-  g.setTransform(1, 0, 0, 1, 0, 0);
   if (slide || drag < 0) {
-    const H = innerHeight, off = slide ? slide.from + (-H - slide.from) * eIO(clamp(slide.t / 0.42)) : drag;
-    drawRound(cur, off); drawRound(nxt, off + H);
+    const vH = vh, off = slide ? slide.from + (-vH - slide.from) * eIO(clamp(slide.t / 0.42)) : drag;
+    drawRound(cur, off); drawRound(nxt, off + vH);
   } else drawRound(cur, 0);
 }
 
@@ -163,10 +150,10 @@ addEventListener('resize', resize);
 
 /* ---------- 开局：第一次来永远是奶茶 ---------- */
 const want = new URLSearchParams(location.search).get('s'); // ?s=toast 直达某个场景，方便演示
-const start = Object.hasOwn(DRAW, want || '') ? want : 'milktea';
-do cur = makeRound(start); while (start === 'milktea' && cur.R[0] >= 0.4); // 第一杯用经典奶茶色
- bag = IDS.filter((i) => i !== start).sort(() => Math.random() - 0.5); nxt = makeRound(draw1());
-resize(); begin();
-if (location.hostname === 'localhost') window.__jl = { makeRound, state: () => ({ id: cur.id, phase: cur.phase, p: cur.p, score: cur.score, ft: cur.ft, T: cur.T, clock: cur.clock }), pose(id, seed, o) { this.stop = true; slide = null; drag = 0; cur = Object.assign(makeRound(id, seed), o); g.setTransform(1, 0, 0, 1, 0, 0); drawRound(cur, 0); } };
+const start = Object.hasOwn(ART, want || '') ? want : 'milktea';
+cur = makeRound(start); bag = IDS.filter((i) => i !== start).sort(() => Math.random() - 0.5); nxt = makeRound(draw1());
+resize(); begin(); $('load').hidden = false;
+if (location.hostname === 'localhost') window.__jl = { makeRound, state: () => ({ id: cur.id, phase: cur.phase, p: cur.p, score: cur.score, ft: cur.ft, T: cur.T, clock: cur.clock }), pose(id, seed, o) { this.stop = true; slide = null; drag = 0; cur = Object.assign(makeRound(id, seed), o); drawRound(cur, 0); }, load: () => { preload(); return Promise.all([...cur.art.need, ...cur.art.shots].map((n) => load(n).p)); } };
 const boot = () => requestAnimationFrame((n) => { last = n; const f = (now) => { if (!window.__jl?.stop) step(now); requestAnimationFrame(f); }; f(n); });
-Promise.race([document.fonts.load('40px "JL Display"', '倒满0%'), new Promise((r) => setTimeout(r, 700))]).then(boot, boot);
+preload();
+Promise.all(cur.art.need.map((n) => load(n).p)).then(() => Promise.race([document.fonts.load('40px "JL Display"', '倒满0%'), new Promise((r) => setTimeout(r, 500))])).then(() => { $('load').hidden = true; preload(); boot(); });
